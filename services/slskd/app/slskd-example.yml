@@ -339,7 +339,7 @@ web:
       explo:
         key: "REPLACE_WITH_A_RANDOM_SLSKD_API_KEY"
         role: readwrite
-        cidr: 0.0.0.0/0,::/0 # example only, adjust to the actual source network
+        cidr: 192.0.2.1/32 # example only, adjust to the actual source network
 soulseek:
   username: "your-soulseek-username"
   password: "your-soulseek-password"

@@ -1985,10 +1985,6 @@ The exact backup destination and retention policy still need to be formalized.
 
 # 15.1 Backup 101 — Update, Backup, Rollback, Restore
 
-For the full step-by-step upgrade and recovery procedure, see the dedicated runbook:
-
-**[Server Backup 101-Old](Server%20Backup%20101-Old.md)**
-
 Core Navidrome flow:
 
 ```text
@@ -2019,7 +2015,7 @@ Important current facts:
 - `docker compose up -d` can recreate the service when the image/config changes while preserving mounted persistent data.
 - The Navidrome restore process has already been tested successfully in an isolated test instance on 2026-09-23.
 
-See `ACER-SERVER-BACKUP-101.md` for the exact commands, rollback cautions, rsync notes, and recovery sequence.
+See `Server Backup.md` for the exact commands, rollback cautions, rsync notes, and recovery sequence.
 
 # 16. “Do Not Do This Casually” List
 
