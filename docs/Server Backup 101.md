@@ -1,7 +1,7 @@
 # Acer Server — Backup 101 / Upgrade & Recovery Runbook
 
 **Owner:** WhyHorsey  
-**Last reviewed:** 2026-09-26  
+**Last reviewed:** 2026-12-09  
 **Host:** `acer-server`  
 **Primary focus:** Navidrome + Docker services + music data + remote backup
 
@@ -38,6 +38,7 @@
 [Appendix B — General Docker Rollback 101](#Appendix%20B%20—%20General%20Docker%20Rollback%20101)
 [Appendix C — Recommended Upgrade Pattern for This Acer](#Appendix%20C%20—%20Recommended%20Upgrade%20Pattern%20for%20This%20Acer)
 [Appendix D — One-minute rollback cheat sheet](#Appendix%20D%20—%20One-minute%20rollback%20cheat%20sheet)
+[Appendix E — 2026-12-09 multi-service maintenance record](#Appendix%20E%20—%202026-12-09%20multi-service%20maintenance%20record)
 
 ---
 
@@ -298,7 +299,7 @@ For live databases, do **not** replace an application-aware backup with `cp -a` 
 
 ## Step 6 — Record what version/image you are running
 
-Current Navidrome is using the `deluan/navidrome:latest` tag.
+Current Navidrome is pinned to the release tag `deluan/navidrome:0.65.0` (verified after the 2026-12-09 maintenance).
 
 Record the container's current image ID:
 
@@ -668,6 +669,8 @@ Caches and other clearly regenerable data often do not need the same treatment a
 | Service | Recipe/config to protect | Persistent state / user data to protect |
 |---|---|---|
 | Homepage | `/srv/containers/homepage/compose.yaml`, `config/`, `icons/`, `images/` | mostly configuration; regenerateable app runtime state is less important |
+| Portainer | `/srv/containers/portainer/compose.yaml` and any referenced `.env` | host directory mounted at `/data` (Portainer database, settings, and environment records) |
+| Beszel Hub + Agent | Compose file and any referenced `.env` / agent configuration | Hub directory mounted at `/beszel_data`; back up an Agent data mount too if one is configured |
 | Navidrome | `/srv/containers/navidrome/compose.yaml`, relevant config | `data/` DB/state, plus `/srv/media/music` as separate user data; DB backup is especially important |
 | slskd | `/srv/containers/slskd/compose.yaml`, `app/slskd.yml` and related config | `/srv/containers/slskd/app/` includes application state, downloads, and incomplete files; decide which parts need separate backup |
 | Explo | `/srv/containers/explo/compose.yaml`, `.env`, config | application state under its mounted data/config paths; actual music output under `/srv/media/music/explo` is user data |
@@ -981,6 +984,12 @@ Local library              ✅
 Manual rsync workflow      ✅
 Automatic full-library sync ❌ not fully automated yet
 ```
+
+## Other Docker services — 2026-12-09 maintenance
+
+The December 9 maintenance created local pre-upgrade snapshots for Portainer, Beszel, and Homepage, and local image rollback tags for each upgraded service. These are **same-host rollback aids**, not off-device backups and not yet restore-tested.
+
+Navidrome's pre-upgrade database backup was also copied to the Zenbook using the existing backup service. Do not assume that the Portainer, Beszel, or Homepage snapshots were copied off Acer; that was not part of this maintenance run.
 
 ## Compose/config
 
@@ -1868,3 +1877,233 @@ A new image can be replaced by an old image.
 A migrated database is a separate problem.
 A backup is what gives you the option to undo data changes.
 ```
+
+---
+
+# Appendix E — 2026-12-09 multi-service maintenance record
+
+This appendix records the maintenance performed on **2026-12-09**. It supplements the general backup/upgrade guidance above with the actual versions, image IDs, rollback tags, and service-specific sequence used on Acer.
+
+**Host:** `acer-server`  
+**Docker Engine:** `29.10.1`  
+**Docker Compose:** `v5.8.1`  
+**Maintenance result:** all seven containers remained running after the updates. Homepage and slskd reported Docker health status `healthy`; the other containers were reported as `Up`.
+
+## E.1 Final image inventory
+
+Image IDs below are the short IDs displayed by `docker image ls`, not full digests.
+
+| Service | Final image reference | Final image ID | Previous image / ID | Local rollback reference |
+|---|---|---|---|---|
+| Navidrome | `deluan/navidrome:0.65.0` | `9e53a54af883` | `0.64.2` / `38dc2727bfcf` | `local/rollback/navidrome:pre-2026-12-09` |
+| Portainer | `portainer/portainer-ce:2.45.4` | `18616fff2998` | `2.45.3` / `3609c307943b` | `local/rollback/portainer:pre-2026-12-09` |
+| Beszel Hub | `henrygd/beszel:0.21.2` | `b0be90bd4aee` | `0.21.1` / `8514a69d9bbb` | `local/rollback/beszel:pre-2026-12-09` |
+| Beszel Agent | `henrygd/beszel-agent:0.21.2` | `343254226ae5` | `0.21.1` / `cb6868012964` | `local/rollback/beszel-agent:pre-2026-12-09` |
+| Homepage | `ghcr.io/gethomepage/homepage:v2.9.1` | `62d91aa40aaa` | `v2.5.0` / `57c4a0531937` | `local/rollback/homepage:pre-2026-12-09` |
+| slskd | `slskd/slskd:0.26.2` | `d0963a3e5b16` | unchanged | existing `local/rollback/slskd:pre-2026-11-03` remains |
+| Explo | `ghcr.io/lumepart/explo:latest` | `680eac0592d0` | unchanged | no new rollback tag created in this maintenance |
+
+The old image aliases were deliberately retained. Do not remove them as part of routine cleanup.
+
+## E.2 The update procedure used on this server
+
+The December maintenance followed this sequence for each service:
+
+1. **Inspect the real running service first.** Check the container's configured image, Compose project directory/file, mounts, status, and recent logs. Do not assume a public example Compose file is identical to the live file on Acer.
+2. **Read the target release notes.** Check for breaking changes, schema migrations, new requirements, and whether multiple components need to be upgraded together.
+3. **Create a pre-upgrade snapshot.** Save the active Compose file and relevant configuration. Back up persistent application state using an application-aware method where available. Store snapshots under `/srv/backups/pre-upgrade/SERVICE/TIMESTAMP/`.
+4. **Verify the backup.** Check that the archive or database file exists and can be listed/read. For Navidrome, also verify the off-device Zenbook copy.
+5. **Create a local rollback tag for the old image.** This preserves the old image under a clear name before replacing the service. It is still stored on Acer and is not a disaster-recovery backup.
+6. **Edit only the image reference in the live Compose file.** Preserve ports, mounts, environment variables, networks, secrets, and service configuration unless the release notes require a specific change.
+7. **Validate the Compose configuration.** Run `sudo docker compose config -q` (or use `-f /path/to/compose.yaml` when running outside its project directory). Check the image line before pulling.
+8. **Pull the intended image.** Run `sudo docker compose pull SERVICE`. Pulling alone does not deploy the new image.
+9. **Recreate only the intended service.** Run `sudo docker compose up -d SERVICE`. For Beszel, update Hub and Agent together using both Compose service names.
+10. **Verify at both Docker and application level.** Check `dockps`, logs, actual image references, and the application's UI/integrations. Keep the old images and snapshots until the new release has been accepted.
+
+Useful inspection commands on Acer:
+
+```bash
+dockps
+dockstats
+sudo docker inspect SERVICE --format 'image={{.Config.Image}} image-id={{.Image}}'
+sudo docker compose ps
+sudo docker compose logs --tail=100 SERVICE
+sudo docker image ls
+```
+
+Avoid `docker compose down` for a normal service-specific image update. Do not use `docker system prune`, `docker image prune`, or `docker volume prune` as part of this workflow. Preserve the rollback images and snapshots until there is a deliberate retention decision.
+
+## E.3 Navidrome — 0.64.2 to 0.65.0
+
+### Pre-upgrade protection
+
+- Ran the application-aware Navidrome backup command from `/srv/containers/navidrome`:
+
+  ```bash
+  sudo docker compose run --rm navidrome backup create
+  ```
+
+- Verified that a fresh timestamped `.db` backup appeared under `/srv/containers/navidrome/backup/`.
+- On the Zenbook, started the existing pull service and verified the copied backup:
+
+  ```bash
+  systemctl --user start acer-navidrome-backup.service
+  ls -lht /mnt/the-big/Fedora/server-backups/navidrome/ | head
+  ```
+
+- Saved `compose.yaml` and `.env` in `/srv/backups/pre-upgrade/navidrome/TIMESTAMP/`.
+- Preserved the previous image as `local/rollback/navidrome:pre-2026-12-09`.
+
+### Apply and verify
+
+Changed only the Navidrome image line to:
+
+```yaml
+image: deluan/navidrome:0.65.0
+```
+
+Then validated Compose, pulled, and recreated only Navidrome:
+
+```bash
+sudo docker compose config -q
+sudo docker compose pull navidrome
+sudo docker compose up -d navidrome
+```
+
+Post-update checks included the version/startup logs, login, library visibility, playback, ListenBrainz and Last.fm scrobbling, and the Explo Subsonic connection. The user reported the application checks were all okay.
+
+**Rollback warning:** Navidrome may migrate its database during an upgrade. Reverting the image alone is not necessarily sufficient. Follow Sections 9–10 if the database itself must be restored, and never restore while the live Navidrome service is running.
+
+## E.4 Portainer — 2.45.3 to 2.45.4
+
+### Pre-upgrade protection
+
+- Inspected the actual Compose project path and the host source mounted at container path `/data`. The data source was discovered from the running container rather than guessed.
+- Saved the active Compose file and `.env`, if present, under `/srv/backups/pre-upgrade/portainer/TIMESTAMP/`.
+- Stopped Portainer before archiving its persistent data.
+- Created `portainer-data.tar.gz` from the discovered host data directory using `tar --numeric-owner --acls --xattrs`, then verified the archive with `tar -tzf`.
+- Preserved the old image as `local/rollback/portainer:pre-2026-12-09`.
+
+### Apply and verify
+
+Changed the image reference to:
+
+```yaml
+image: portainer/portainer-ce:2.45.4
+```
+
+Then validated, pulled, and recreated only Portainer:
+
+```bash
+sudo docker compose config -q
+sudo docker compose pull portainer
+sudo docker compose up -d portainer
+```
+
+The Portainer dashboard and logs were checked after the update and reported okay.
+
+The data archive is a local pre-upgrade snapshot. It was not restore-tested or copied to the Zenbook during this maintenance.
+
+## E.5 Beszel Hub + Agent — 0.21.1 to 0.21.2
+
+Hub and Agent were treated as a **paired upgrade** so that both components use the same release version.
+
+### Pre-upgrade protection
+
+- Inspected the Hub and Agent Compose labels, service names, and persistent mounts.
+- Saved the Compose file and `.env`, if present, under `/srv/backups/pre-upgrade/beszel/TIMESTAMP/`.
+- Created rollback aliases for both old images:
+  - `local/rollback/beszel:pre-2026-12-09`
+  - `local/rollback/beszel-agent:pre-2026-12-09`
+- Stopped Agent and Hub before archiving the Hub's host directory mounted at `/beszel_data`.
+- Created `beszel-hub-data.tar.gz`. An Agent data archive was created only if a persistent Agent data mount was present.
+
+### Apply and verify
+
+Changed both image references:
+
+```yaml
+image: henrygd/beszel:0.21.2
+image: henrygd/beszel-agent:0.21.2
+```
+
+Then validated, pulled, and recreated both Compose services together:
+
+```bash
+sudo docker compose config -q
+sudo docker compose pull HUB_SERVICE AGENT_SERVICE
+sudo docker compose up -d HUB_SERVICE AGENT_SERVICE
+```
+
+Replace `HUB_SERVICE` and `AGENT_SERVICE` with the actual Compose service names discovered from Docker labels. The container names on this host are `beszel` and `beszel-agent`, but container names are not necessarily identical to Compose service names.
+
+The post-update container status and logs were checked before moving on.
+
+## E.6 Homepage — v2.5.0 to v2.9.1
+
+### Pre-upgrade protection
+
+- Inspected the active Compose file and project directory.
+- Archived the entire Homepage project directory to `/srv/backups/pre-upgrade/homepage/TIMESTAMP/homepage-stack.tar.gz`. This captured the project configuration/assets and any local project files, including `config/`, `images/`, `icons/`, Compose, and `.env` if present.
+- Preserved the old image as `local/rollback/homepage:pre-2026-12-09`.
+
+### Apply and verify
+
+Changed the image reference to:
+
+```yaml
+image: ghcr.io/gethomepage/homepage:v2.9.1
+```
+
+Then:
+
+```bash
+sudo docker compose config -q
+sudo docker compose pull homepage
+sudo docker compose up -d homepage
+```
+
+Homepage returned to Docker health status `healthy`. The dashboard and its widgets were checked after the update.
+
+The Homepage project archive is a local snapshot on Acer. It was not restore-tested or copied to the Zenbook during this maintenance.
+
+## E.7 Services deliberately not updated
+
+### slskd
+
+The running image was already `slskd/slskd:0.26.2` and reported `healthy`. No image change was made. The older local rollback reference from the earlier maintenance remains available.
+
+### Explo
+
+The running image remained `ghcr.io/lumepart/explo:latest` with image ID `680eac0592d0`. Explo was not pulled or recreated during this maintenance. Because `latest` is a moving tag, this inventory records the image that was running on 2026-12-09; it does not guarantee that a future pull of `latest` will resolve to the same image.
+
+## E.8 Backup coverage after this maintenance
+
+| Item | Local pre-upgrade copy on Acer | Off-device copy verified on Zenbook | Restore test |
+|---|---|---|---|
+| Navidrome DB | Yes — application-aware `.db` backup | Yes — existing backup pull service was run and the copied file checked | The Navidrome restore workflow had already been tested separately on 2026-09-23 |
+| Navidrome Compose and `.env` | Yes | Not part of the Navidrome DB pull workflow | Not separately tested |
+| Portainer data + Compose/config | Yes — local archive and snapshot | No | No |
+| Beszel Hub data + Compose/config | Yes — local archive and snapshot | No | No |
+| Homepage project/config | Yes — local project archive | No | No |
+
+A local snapshot on Acer is useful for a quick service rollback, but it does not protect against loss of the Acer or its SSD. Do not describe the Portainer, Beszel, or Homepage snapshots as off-device backups until a separate copy has actually been created and verified.
+
+## E.9 Post-maintenance container status
+
+The final `dockps` output on 2026-12-09 showed:
+
+| Container | Reported status |
+|---|---|
+| homepage | Up; `healthy` |
+| beszel-agent | Up |
+| beszel | Up |
+| portainer | Up |
+| navidrome | Up |
+| slskd | Up; `healthy` |
+| explo | Up |
+
+The final image inventory was checked with `sudo docker image ls`. All five updated services were using their intended image references, and the old images remained available through the local rollback tags listed in Section E.1.
+
+**Maintenance outcome:** Navidrome, Portainer, Beszel Hub, Beszel Agent, and Homepage were updated. slskd was already at its target version. Explo was left untouched. No broad Docker cleanup was performed.
+
